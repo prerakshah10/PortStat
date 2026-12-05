@@ -6,7 +6,7 @@ Run after the release workflow has published ``PortStat.exe``:
 
 It downloads the release's ``SHA256SUMS.txt``, then writes:
 
-    packaging/winget/manifests/p/preraksh10/PortStat/<version>/  (3 YAML files)
+    packaging/winget/manifests/p/prerakshah10/PortStat/<version>/  (3 YAML files)
     packaging/scoop/portstat.json
 
 See packaging/README.md for how to submit them.
@@ -20,7 +20,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-OWNER = "preraksh10"
+OWNER = "prerakshah10"
 REPO = "PortStat"
 PACKAGE_ID = f"{OWNER}.PortStat"
 WINGET_SCHEMA = "1.9.0"

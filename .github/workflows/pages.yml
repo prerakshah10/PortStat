@@ -1,6 +1,6 @@
 name: pages
 
-# Publishes website/ to https://preraksh10.github.io/PortStat/ when it changes on main.
+# Publishes website/ to https://prerakshah10.github.io/PortStat/ when it changes on main.
 on:
   push:
     branches: [main]
