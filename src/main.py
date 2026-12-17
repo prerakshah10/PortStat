@@ -204,7 +204,7 @@ def _run_cli_if_requested(argv: list[str]) -> int | None:
     parser.add_argument(
         "--list",
         action="store_true",
-        help="Print active listening TCP ports and exit.",
+        help="Print active listening TCP ports and exit (LAN = reachable from the network).",
     )
     args = parser.parse_args(argv)
 
@@ -214,7 +214,11 @@ def _run_cli_if_requested(argv: list[str]) -> int | None:
     if args.list:
         entries = scanner.scan(dev_only_override=False)
         for item in entries:
-            print(f":{item.port:<6} PID {item.pid:<7} {item.name:<22} {item.command_summary}")
+            scope = "LAN" if item.is_exposed else "local"
+            print(
+                f":{item.port:<6} PID {item.pid:<7} {scope:<6}"
+                f"{item.name:<22} {item.command_summary}"
+            )
         return 0
 
     if args.kill is not None:

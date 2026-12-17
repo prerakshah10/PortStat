@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import logging.handlers
@@ -237,6 +238,21 @@ def _as_exe_names(value: Any) -> list[str]:
     return [item.strip().lower() for item in value if isinstance(item, str) and item.strip()]
 
 
+def is_loopback_address(address: str) -> bool:
+    """Return ``True`` for loopback IPs, including IPv4-mapped IPv6 and zone suffixes.
+
+    Unparseable addresses count as not loopback, so an unknown socket is
+    reported as exposed rather than silently hidden.
+    """
+    try:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
+
+
 @dataclass
 class PortProcessInfo:
     """Represents a single active TCP listening socket and its owning process.
@@ -253,6 +269,8 @@ class PortProcessInfo:
         is_dev_port: Whether the port matches known or pinned developer ports.
         is_pinned: Whether the user explicitly pinned this port in config.
         docker_container: Resolved Docker container name if port is forwarded by Docker.
+        bind_addresses: Local IP addresses the socket is bound to, e.g. ``127.0.0.1``,
+            ``0.0.0.0`` or ``::``. One process may bind several (IPv4 and IPv6).
     """
 
     port: int
@@ -266,6 +284,16 @@ class PortProcessInfo:
     is_dev_port: bool
     is_pinned: bool = False
     docker_container: str = ""
+    bind_addresses: list[str] = field(default_factory=list)
+
+    @property
+    def is_exposed(self) -> bool:
+        """``True`` if other devices on the network can reach this port.
+
+        Loopback-only sockets (``127.0.0.1``, ``::1``) are reachable from this PC
+        only; a wildcard (``0.0.0.0``, ``::``) or a specific LAN address is not.
+        """
+        return any(not is_loopback_address(address) for address in self.bind_addresses)
 
 
 @dataclass

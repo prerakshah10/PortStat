@@ -16,6 +16,7 @@
 - **Docker and WSL aware**: ports published by Docker are stopped with `docker stop <container>`; Docker Desktop and WSL networking are never killed
 - **Restart** relaunches a server with its original command, folder and environment in a new console window, then confirms the port comes back
 - **Stop All Dev Servers** lists what it will stop and asks first; database ports (PostgreSQL, MySQL, Redis, MongoDB) are skipped
+- **`LAN` badge** on servers that other devices on your network can reach (bound to `0.0.0.0`, `::` or a LAN address); type `lan` in the filter to list only those
 - Pin/watch custom ports, find and copy a free port, open `http://localhost:<port>`, open the project folder
 - Global hotkey **Ctrl+Alt+P**; optional launch on Windows login (Startup-folder shortcut, no registry edits)
 - **Safe by design**: critical Windows processes (`lsass.exe`, `services.exe`, `svchost.exe`, …) and PortStat itself are never terminated, even as Administrator
@@ -76,7 +77,7 @@ Click a port number to copy its URL, the PID line to copy the PID, and the folde
 ### Command line
 
 ```powershell
-PortStat.exe --list        # list all listening TCP ports
+PortStat.exe --list        # list all listening TCP ports (LAN = reachable from the network)
 PortStat.exe --kill 3000   # stop whatever serves :3000 (exit code 1 if it couldn't)
 PortStat.exe --version
 ```

@@ -82,6 +82,7 @@ class PortPopupWindow(ctk.CTk):
     TEXT_PRIMARY = "#F5F5F5"
     TEXT_SECONDARY = "#A6A6A6"
     TEXT_MUTED = "#737373"
+    WARN_AMBER = "#FCE100"
 
     def __init__(
         self,
@@ -1093,6 +1094,17 @@ class PortPopupWindow(ctk.CTk):
             text_color=self.TEXT_PRIMARY,
         )
         name_lbl.pack(side="left")
+
+        if entry.is_exposed:
+            ctk.CTkLabel(
+                top_line,
+                text=" LAN ",
+                height=16,
+                corner_radius=3,
+                fg_color="#3A3500",
+                text_color=self.WARN_AMBER,
+                font=ctk.CTkFont(family="Segoe UI", size=9, weight="bold"),
+            ).pack(side="left", padx=(6, 0))
 
         meta_lbl = ctk.CTkLabel(
             top_line,
