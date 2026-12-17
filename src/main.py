@@ -217,7 +217,8 @@ def _run_cli_if_requested(argv: list[str]) -> int | None:
             scope = "LAN" if item.is_exposed else "local"
             print(
                 f":{item.port:<6} PID {item.pid:<7} {scope:<6}"
-                f"{item.name:<22} {item.command_summary}"
+                f"{item.name:<22} {f'[{item.label}] ' if item.label else ''}"
+                f"{item.command_summary}"
             )
         return 0
 

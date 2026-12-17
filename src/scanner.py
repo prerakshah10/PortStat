@@ -58,8 +58,9 @@ def filter_entries(
 ) -> list[PortProcessInfo]:
     """Filter scanned entries in memory by a case-insensitive search query.
 
-    Matches against port, process name, command summary, working directory,
-    Docker container name, and the word ``lan`` for ports exposed to the network.
+    Matches against port, port label, process name, command summary, working
+    directory, Docker container name, and the word ``lan`` for ports exposed to
+    the network.
     """
     query = search_query.strip().lower()
     if not query:
@@ -69,7 +70,7 @@ def filter_entries(
         for entry in entries
         if query
         in (
-            f"{entry.port} {entry.name} {entry.command_summary} "
+            f"{entry.port} {entry.label} {entry.name} {entry.command_summary} "
             f"{entry.cwd} {entry.docker_container}"
             f"{' lan' if entry.is_exposed else ''}"
         ).lower()
@@ -226,6 +227,7 @@ class PortScanner:
         pinned_set = set(cfg.pinned_ports)
         dev_port_set = set(DEFAULT_DEV_PORTS) | pinned_set
         ignored_exes = set(cfg.ignored_executables)
+        port_labels = cfg.port_labels
         dev_only = (
             cfg.dev_ports_only if dev_only_override is None else dev_only_override
         )
@@ -310,6 +312,7 @@ class PortScanner:
                     is_pinned=is_pinned,
                     docker_container=container_name,
                     bind_addresses=bind_addresses,
+                    label=port_labels.get(port, ""),
                 )
             )
 

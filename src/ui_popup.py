@@ -27,6 +27,7 @@ from src.config import (
     DEFAULT_WINDOW_HEIGHT,
     DEFAULT_WINDOW_WIDTH,
     DOCKER_PROXY_EXES,
+    MAX_PORT_LABEL_LENGTH,
     MIN_WINDOW_HEIGHT,
     MIN_WINDOW_WIDTH,
     ConfigManager,
@@ -86,6 +87,7 @@ class PortPopupWindow(ctk.CTk):
     TEXT_SECONDARY = "#A6A6A6"
     TEXT_MUTED = "#737373"
     WARN_AMBER = "#FCE100"
+    LABEL_BLUE = "#99EBFF"
 
     def __init__(
         self,
@@ -857,6 +859,17 @@ class PortPopupWindow(ctk.CTk):
         )
 
         menu.add_separator()
+        menu.add_command(
+            label="Rename Port..." if entry.label else "Name This Port...",
+            command=lambda: self._prompt_port_label(entry.port, entry.label),
+        )
+        if entry.label:
+            menu.add_command(
+                label="Remove Name",
+                command=lambda: self._apply_port_label(entry.port, ""),
+            )
+
+        menu.add_separator()
         has_folder = bool(entry.cwd) and os.path.isdir(entry.cwd)
         folder_state = "normal" if has_folder else "disabled"
         menu.add_command(
@@ -907,6 +920,25 @@ class PortPopupWindow(ctk.CTk):
         commands = dict(stop_commands(entry, target_pid))
         if shell in commands:
             self._copy_to_clipboard(commands[shell], "stop command")
+
+    def _prompt_port_label(self, port: int, current: str) -> None:
+        """Ask for a name for ``port`` (shown on every row using that port)."""
+        prompt = f"Name for port :{port} (up to {MAX_PORT_LABEL_LENGTH} characters)"
+        if current:
+            prompt += f"\nCurrent: {current}\nLeave empty to remove it."
+        text = ctk.CTkInputDialog(text=prompt, title="Name Port").get_input()
+        if text is None:
+            return
+        self._apply_port_label(port, text)
+
+    def _apply_port_label(self, port: int, text: str) -> None:
+        """Save or remove a port name and redraw the rows that show it."""
+        label = self._config_manager.set_port_label(port, text)
+        for entry in self._all_entries:
+            if entry.port == port:
+                entry.label = label
+        self._apply_filter()
+        self._set_status(f"Named :{port} '{label}'" if label else f"Removed the name of :{port}")
 
     def _handle_open_terminal(self, folder_path: str) -> None:
         """Open Windows Terminal (or PowerShell) in the process's working directory."""
@@ -1225,6 +1257,14 @@ class PortPopupWindow(ctk.CTk):
 
         top_line = ctk.CTkFrame(info_col, fg_color="transparent")
         top_line.pack(fill="x")
+
+        if entry.label:
+            ctk.CTkLabel(
+                top_line,
+                text=entry.label,
+                font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+                text_color=self.LABEL_BLUE,
+            ).pack(side="left", padx=(0, 8))
 
         name_lbl = ctk.CTkLabel(
             top_line,

@@ -16,6 +16,7 @@
 - **Docker and WSL aware**: ports published by Docker are stopped with `docker stop <container>`; Docker Desktop and WSL networking are never killed
 - **Restart** relaunches a server with its original command, folder and environment in a new console window, then confirms the port comes back
 - **Stop All Dev Servers** lists what it will stop and asks first; database ports (PostgreSQL, MySQL, Redis, MongoDB) are skipped
+- **Name your ports** ("3000 = shop frontend") from the right-click menu; names show on the row and match the filter
 - **`LAN` badge** on servers that other devices on your network can reach (bound to `0.0.0.0`, `::` or a LAN address); type `lan` in the filter to list only those
 - Pin/watch custom ports, find and copy a free port, open `http://localhost:<port>`, open the project folder
 - Global hotkey **Ctrl+Alt+P**; optional launch on Windows login (Startup-folder shortcut, no registry edits)
@@ -99,6 +100,7 @@ Settings are stored in `config.json` next to `PortStat.exe` (or the project fold
 | `dev_ports_only` | `true` | Show only dev/pinned ports |
 | `poll_interval_sec` | `3.0` | Tray badge refresh interval (1–300) |
 | `window_width` / `window_height` | `660` / `540` | Window size in logical (DPI-independent) pixels |
+| `port_labels` | `{}` | Your names for ports, e.g. `{"3000": "shop frontend"}` (up to 40 characters). Set them from a row's right-click menu |
 
 If `config.json` isn't valid JSON, PortStat starts with defaults and keeps a copy as `config.corrupt.json`. A single invalid setting only resets that setting.
 
