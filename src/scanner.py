@@ -58,8 +58,9 @@ def filter_entries(
 ) -> list[PortProcessInfo]:
     """Filter scanned entries in memory by a case-insensitive search query.
 
-    Matches against port, process name, command summary, working directory,
-    and Docker container name.
+    Matches against port, port label, process name, command summary, working
+    directory, Docker container name, and the word ``lan`` for ports exposed to
+    the network.
     """
     query = search_query.strip().lower()
     if not query:
@@ -69,8 +70,9 @@ def filter_entries(
         for entry in entries
         if query
         in (
-            f"{entry.port} {entry.name} {entry.command_summary} "
+            f"{entry.port} {entry.label} {entry.name} {entry.command_summary} "
             f"{entry.cwd} {entry.docker_container}"
+            f"{' lan' if entry.is_exposed else ''}"
         ).lower()
     ]
 
@@ -225,6 +227,7 @@ class PortScanner:
         pinned_set = set(cfg.pinned_ports)
         dev_port_set = set(DEFAULT_DEV_PORTS) | pinned_set
         ignored_exes = set(cfg.ignored_executables)
+        port_labels = cfg.port_labels
         dev_only = (
             cfg.dev_ports_only if dev_only_override is None else dev_only_override
         )
@@ -235,22 +238,22 @@ class PortScanner:
             log.warning("scan: could not list TCP connections: %s", exc)
             return []
 
-        seen_port_pid: set[tuple[int, int]] = set()
-        results: list[PortProcessInfo] = []
-
+        # One process often listens on the same port twice (IPv4 and IPv6), so
+        # group sockets by (port, pid) and keep every bind address.
+        listeners: dict[tuple[int, int], list[str]] = {}
         for conn in connections:
             if conn.status != psutil.CONN_LISTEN or not conn.laddr:
                 continue
-
             pid = conn.pid
             if pid is None or pid in (0, 4):
                 continue
+            addresses = listeners.setdefault((conn.laddr.port, pid), [])
+            if conn.laddr.ip not in addresses:
+                addresses.append(conn.laddr.ip)
 
-            port = conn.laddr.port
-            if (port, pid) in seen_port_pid:
-                continue
-            seen_port_pid.add((port, pid))
+        results: list[PortProcessInfo] = []
 
+        for (port, pid), bind_addresses in listeners.items():
             is_pinned = port in pinned_set
             is_dev = port in dev_port_set
 
@@ -308,6 +311,8 @@ class PortScanner:
                     is_dev_port=is_dev,
                     is_pinned=is_pinned,
                     docker_container=container_name,
+                    bind_addresses=bind_addresses,
+                    label=port_labels.get(port, ""),
                 )
             )
 

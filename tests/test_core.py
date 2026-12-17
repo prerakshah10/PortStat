@@ -95,7 +95,7 @@ class ScannerForwarderTests(unittest.TestCase):
 
     def test_both_forwarders_are_labelled_with_the_container(self) -> None:
         listen = [
-            SimpleNamespace(status=psutil.CONN_LISTEN, laddr=SimpleNamespace(port=8000), pid=pid)
+            SimpleNamespace(status=psutil.CONN_LISTEN, laddr=SimpleNamespace(ip="0.0.0.0", port=8000), pid=pid)
             for pid in (21556, 23540)
         ]
         with tempfile.TemporaryDirectory() as tmp:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import logging.handlers
@@ -59,6 +60,8 @@ DEFAULT_WINDOW_HEIGHT: Final[int] = 540
 MAX_POLL_INTERVAL_SEC: Final[float] = 300.0
 MIN_POLL_INTERVAL_SEC: Final[float] = 1.0
 DEFAULT_POLL_INTERVAL_SEC: Final[float] = 3.0
+
+MAX_PORT_LABEL_LENGTH: Final[int] = 40
 
 DEFAULT_IGNORED_EXECUTABLES: Final[list[str]] = [
     "system",
@@ -230,11 +233,55 @@ def _as_ports(value: Any) -> list[int]:
     return sorted(ports)
 
 
+def clean_port_label(text: str) -> str:
+    """Collapse whitespace in a user-typed port label and cap its length."""
+    return " ".join(text.split())[:MAX_PORT_LABEL_LENGTH]
+
+
+def _as_port_labels(value: Any) -> dict[int, str]:
+    """Parse ``{"3000": "shop frontend"}``, dropping invalid ports or labels.
+
+    JSON object keys are always strings, so ports are converted back to ``int``.
+    """
+    if not isinstance(value, dict):
+        raise TypeError(f"expected an object of port labels, got {value!r}")
+    labels: dict[int, str] = {}
+    for key, text in value.items():
+        try:
+            port = int(key)
+        except (TypeError, ValueError):
+            log.warning("config: ignoring label for invalid port %r", key)
+            continue
+        if not 1 <= port <= 65535:
+            log.warning("config: ignoring label for out-of-range port %r", key)
+            continue
+        if not isinstance(text, str) or not clean_port_label(text):
+            log.warning("config: ignoring empty or non-text label for port %s", port)
+            continue
+        labels[port] = clean_port_label(text)
+    return dict(sorted(labels.items()))
+
+
 def _as_exe_names(value: Any) -> list[str]:
     """Parse a list of executable names, lowercased; non-strings are dropped."""
     if not isinstance(value, list):
         raise TypeError(f"expected a list of executable names, got {value!r}")
     return [item.strip().lower() for item in value if isinstance(item, str) and item.strip()]
+
+
+def is_loopback_address(address: str) -> bool:
+    """Return ``True`` for loopback IPs, including IPv4-mapped IPv6 and zone suffixes.
+
+    Unparseable addresses count as not loopback, so an unknown socket is
+    reported as exposed rather than silently hidden.
+    """
+    try:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
 
 
 @dataclass
@@ -253,6 +300,9 @@ class PortProcessInfo:
         is_dev_port: Whether the port matches known or pinned developer ports.
         is_pinned: Whether the user explicitly pinned this port in config.
         docker_container: Resolved Docker container name if port is forwarded by Docker.
+        bind_addresses: Local IP addresses the socket is bound to, e.g. ``127.0.0.1``,
+            ``0.0.0.0`` or ``::``. One process may bind several (IPv4 and IPv6).
+        label: The user's name for this port (``AppConfig.port_labels``), or ``""``.
     """
 
     port: int
@@ -266,6 +316,17 @@ class PortProcessInfo:
     is_dev_port: bool
     is_pinned: bool = False
     docker_container: str = ""
+    bind_addresses: list[str] = field(default_factory=list)
+    label: str = ""
+
+    @property
+    def is_exposed(self) -> bool:
+        """``True`` if other devices on the network can reach this port.
+
+        Loopback-only sockets (``127.0.0.1``, ``::1``) are reachable from this PC
+        only; a wildcard (``0.0.0.0``, ``::``) or a specific LAN address is not.
+        """
+        return any(not is_loopback_address(address) for address in self.bind_addresses)
 
 
 @dataclass
@@ -280,6 +341,9 @@ class AppConfig:
         poll_interval_sec: Background interval (seconds) for updating the tray badge.
         window_width: Saved popup window width in logical (unscaled) pixels.
         window_height: Saved popup window height in logical (unscaled) pixels.
+        port_labels: The user's names for ports, e.g. ``{3000: "shop frontend"}``.
+        check_for_updates: Whether to ask GitHub once a day for a newer release.
+        last_update_check: Unix time of the last successful update check.
     """
 
     pinned_ports: list[int] = field(default_factory=list)
@@ -291,6 +355,9 @@ class AppConfig:
     poll_interval_sec: float = DEFAULT_POLL_INTERVAL_SEC
     window_width: int = DEFAULT_WINDOW_WIDTH
     window_height: int = DEFAULT_WINDOW_HEIGHT
+    port_labels: dict[int, str] = field(default_factory=dict)
+    check_for_updates: bool = True
+    last_update_check: float = 0.0
 
 
 class ConfigManager:
@@ -304,6 +371,8 @@ class ConfigManager:
                 ``<app_base_dir>/config.json``.
         """
         self.config_path: Path = config_path or (get_app_base_dir() / "config.json")
+        # The UI thread and the update checker both save; one writer at a time.
+        self._save_lock = threading.Lock()
         self.config: AppConfig = self._load()
 
     def _load(self) -> AppConfig:
@@ -360,6 +429,11 @@ class ConfigManager:
                 "window_height",
                 lambda v: int(_as_number(v, MIN_WINDOW_HEIGHT, 10_000)),
             ),
+            port_labels=read("port_labels", _as_port_labels),
+            check_for_updates=read("check_for_updates", _as_bool),
+            last_update_check=read(
+                "last_update_check", lambda v: _as_number(v, 0.0, 1e11)
+            ),
         )
 
     def _backup_corrupt_file(self) -> None:
@@ -371,11 +445,16 @@ class ConfigManager:
             log.warning("config: could not back up corrupt file: %s", exc)
 
     def save(self, config: AppConfig | None = None) -> None:
-        """Persist configuration atomically to disk.
+        """Persist configuration atomically to disk. Safe to call from any thread.
 
         Args:
             config: Optional updated ``AppConfig`` instance to write.
         """
+        with self._save_lock:
+            self._write(config)
+
+    def _write(self, config: AppConfig | None) -> None:
+        """Write ``config.json`` via a temporary file; call with the save lock held."""
         if config is not None:
             self.config = config
 
@@ -411,3 +490,32 @@ class ConfigManager:
             pinned = True
         self.save()
         return pinned
+
+    def set_port_label(self, port: int, text: str) -> str:
+        """Name a port, or remove its name when ``text`` is blank, and save.
+
+        The labels dict is replaced rather than changed in place, because the
+        scanner reads it from worker threads.
+
+        Args:
+            port: TCP port number (1–65535).
+            text: The label; whitespace is collapsed and it is capped at
+                ``MAX_PORT_LABEL_LENGTH`` characters.
+
+        Returns:
+            str: The label as saved, or ``""`` if it was removed.
+
+        Raises:
+            ValueError: If ``port`` is outside 1–65535.
+        """
+        if not 1 <= port <= 65535:
+            raise ValueError(f"port out of range: {port}")
+        label = clean_port_label(text)
+        labels = dict(self.config.port_labels)
+        if label:
+            labels[port] = label
+        else:
+            labels.pop(port, None)
+        self.config.port_labels = dict(sorted(labels.items()))
+        self.save()
+        return label

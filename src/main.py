@@ -14,10 +14,12 @@ from typing import Final
 
 from src import __version__
 from src.config import ConfigManager, setup_logging
+from src.export import to_json
 from src.killer import entry_key, stop_entry
 from src.scanner import PortScanner
 from src.tray import TrayController
 from src.ui_popup import PortPopupWindow
+from src.updates import ReleaseInfo, UpdateChecker
 
 # Session-local: tray icons and hotkeys are per user session, so each signed-in
 # user may run their own instance.
@@ -204,17 +206,32 @@ def _run_cli_if_requested(argv: list[str]) -> int | None:
     parser.add_argument(
         "--list",
         action="store_true",
-        help="Print active listening TCP ports and exit.",
+        help="Print active listening TCP ports and exit (LAN = reachable from the network).",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="With --list, print the ports as a JSON array (for scripts).",
     )
     args = parser.parse_args(argv)
+    if args.json and not args.list:
+        parser.error("--json can only be used with --list")
 
     cfg = ConfigManager()
     scanner = PortScanner(cfg)
 
     if args.list:
         entries = scanner.scan(dev_only_override=False)
+        if args.json:
+            print(to_json(entries))
+            return 0
         for item in entries:
-            print(f":{item.port:<6} PID {item.pid:<7} {item.name:<22} {item.command_summary}")
+            scope = "LAN" if item.is_exposed else "local"
+            print(
+                f":{item.port:<6} PID {item.pid:<7} {scope:<6}"
+                f"{item.name:<22} {f'[{item.label}] ' if item.label else ''}"
+                f"{item.command_summary}"
+            )
         return 0
 
     if args.kill is not None:
@@ -288,7 +305,16 @@ def main() -> int:
     hotkey = GlobalHotkeyListener(on_trigger=on_toggle_popup)
     activation = ActivationListener(on_activate=on_activate)
 
+    def on_update_found(release: ReleaseInfo) -> None:
+        popup.post(lambda: popup.set_update_available(release))
+        if tray_ref:
+            tray_ref[0].set_update_available(release)
+
+    updates = UpdateChecker(config_manager, __version__, on_update_found=on_update_found)
+    popup.set_update_checker(updates)
+
     def shutdown() -> None:
+        updates.stop()
         activation.stop()
         hotkey.stop()
         if tray_ref:
@@ -305,6 +331,7 @@ def main() -> int:
     tray_ref.append(tray)
     tray.start()
     activation.start()
+    updates.start()
     hotkey_ok = hotkey.start()
     if not hotkey_ok:
         log.warning("Ctrl+Alt+P is registered by another application; global hotkey disabled")
@@ -314,6 +341,7 @@ def main() -> int:
     try:
         popup.mainloop()
     finally:
+        updates.stop()
         activation.stop()
         hotkey.stop()
         tray.stop()

@@ -53,14 +53,32 @@ jobs:
           ./build/PortStat.exe --version | tee version.txt
           grep -q "PortStat ${GITHUB_REF_NAME#v}" version.txt
           ./build/PortStat.exe --list
+          ./build/PortStat.exe --list --json | python -c "import json,sys; json.load(sys.stdin)"
+
+      - name: Release notes from CHANGELOG.md
+        shell: bash
+        run: |
+          # The section for this version: from "## [x.y.z]" up to the next "## [".
+          awk -v ver="${GITHUB_REF_NAME#v}" '
+            /^## \[/ { if (found) exit; found = (index($0, "## [" ver "]") == 1); next }
+            found
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "::warning::No CHANGELOG.md section for ${GITHUB_REF_NAME#v}; using generated notes"
+          fi
 
       - name: Publish GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ -s release-notes.md ]; then
+            notes=(--notes-file release-notes.md)
+          else
+            notes=(--generate-notes)
+          fi
           gh release create "$GITHUB_REF_NAME" \
             build/PortStat.exe build/SHA256SUMS.txt \
             --title "PortStat $GITHUB_REF_NAME" \
-            --generate-notes \
+            "${notes[@]}" \
             --verify-tag
