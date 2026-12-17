@@ -19,8 +19,10 @@ from tkinter import messagebox
 from typing import TypeVar
 
 import customtkinter as ctk
+import psutil
 
 from src import __version__
+from src.commands import full_command, stop_commands, terminal_launch_args
 from src.config import (
     DEFAULT_WINDOW_HEIGHT,
     DEFAULT_WINDOW_WIDTH,
@@ -35,6 +37,7 @@ from src.killer import (
     KillResult,
     dev_server_targets,
     entry_key,
+    find_server_root,
     is_startup_enabled,
     restart_server,
     set_startup_enabled,
@@ -52,8 +55,8 @@ QUEUE_POLL_MS = 50
 RESTART_VERIFY_INTERVAL_MS = 500
 RESTART_VERIFY_TIMEOUT_SEC = 20.0
 
-HINT_WITH_HOTKEY = "Up/Down: Select  |  Del: Kill  |  Enter: Open URL  |  Ctrl+Alt+P: Toggle"
-HINT_NO_HOTKEY = "Up/Down: Select  |  Del: Kill  |  Enter: Open URL  |  Ctrl+Alt+P in use by another app"
+HINT_WITH_HOTKEY = "Up/Down: Select  |  Del: Kill  |  Enter: Open URL  |  Right-click: More  |  Ctrl+Alt+P: Toggle"
+HINT_NO_HOTKEY = "Up/Down: Select  |  Del: Kill  |  Enter: Open URL  |  Right-click: More  |  Ctrl+Alt+P in use by another app"
 
 T = TypeVar("T")
 
@@ -247,6 +250,9 @@ class PortPopupWindow(ctk.CTk):
         self.bind("<Down>", lambda _e: self._move_selection(1))
         self.bind("<Delete>", lambda _e: self._kill_selected())
         self.bind("<Return>", self._on_enter_pressed)
+        # Keyboard equivalents of a right-click on the selected row.
+        self.bind("<App>", self._open_selected_row_menu)
+        self.bind("<Shift-F10>", self._open_selected_row_menu)
 
     def _focus_search(self, _event: object = None) -> str:
         """Focus the search input and highlight existing text."""
@@ -451,18 +457,23 @@ class PortPopupWindow(ctk.CTk):
             text_color=self.TEXT_MUTED,
         ).pack(pady=48)
 
-    def _open_tools_menu(self) -> None:
-        """Display native Windows popup menu for secondary utilities and settings."""
-        menu = tk.Menu(
-            self,
+    def _make_menu(self, parent: tk.Misc | None = None) -> tk.Menu:
+        """Create a popup menu in PortStat's dark style."""
+        return tk.Menu(
+            parent or self,
             tearoff=0,
             bg="#252526",
             fg="#F5F5F5",
             activebackground=self.ACCENT_BLUE,
             activeforeground="#FFFFFF",
+            disabledforeground=self.TEXT_MUTED,
             relief="flat",
             font=("Segoe UI", 9),
         )
+
+    def _open_tools_menu(self) -> None:
+        """Display native Windows popup menu for secondary utilities and settings."""
+        menu = self._make_menu()
         menu.add_command(
             label="Find & Copy Free Port",
             command=self._handle_find_free_port,
@@ -806,6 +817,134 @@ class PortPopupWindow(ctk.CTk):
             subprocess.Popen(["explorer", folder_path])
             self._set_status(f"Opened {folder_path}")
 
+    # Row context menu
+    def _show_row_menu(self, index: int, x_root: int, y_root: int) -> str:
+        """Select row ``index`` and show its right-click menu at screen position."""
+        if not 0 <= index < len(self._entries):
+            return "break"
+        self._select_row(index)
+        entry = self._entries[index]
+        menu = self._make_menu()
+
+        if entry.port not in DB_ONLY_PORTS:
+            menu.add_command(
+                label="Open in Browser",
+                command=lambda: self._handle_open_browser(entry.port),
+            )
+        menu.add_command(
+            label="Copy URL",
+            command=lambda: self._copy_to_clipboard(f"http://localhost:{entry.port}", "URL"),
+        )
+        menu.add_command(
+            label="Copy PID",
+            command=lambda: self._copy_to_clipboard(str(entry.pid), "PID"),
+        )
+        menu.add_command(
+            label="Copy Full Command",
+            command=lambda: self._copy_to_clipboard(full_command(entry), "command"),
+            state="normal" if entry.raw_cmdline else "disabled",
+        )
+        stop_menu = self._make_menu(menu)
+        for label, command in stop_commands(entry, entry.pid):
+            stop_menu.add_command(
+                label=label,
+                command=lambda shell=label: self._copy_stop_command(entry, shell),
+            )
+        menu.add_cascade(
+            label="Copy Stop Command",
+            menu=stop_menu,
+            state="normal" if stop_menu.index("end") is not None else "disabled",
+        )
+
+        menu.add_separator()
+        has_folder = bool(entry.cwd) and os.path.isdir(entry.cwd)
+        folder_state = "normal" if has_folder else "disabled"
+        menu.add_command(
+            label="Open Folder",
+            command=lambda: self._handle_open_folder(entry.cwd),
+            state=folder_state,
+        )
+        menu.add_command(
+            label="Open Terminal Here",
+            command=lambda: self._handle_open_terminal(entry.cwd),
+            state=folder_state,
+        )
+
+        menu.add_separator()
+        if entry.raw_cmdline and entry.name.lower() not in DOCKER_PROXY_EXES:
+            menu.add_command(label="Restart", command=lambda: self._handle_restart(entry))
+        menu.add_command(label="Kill", command=lambda: self._handle_kill(entry))
+
+        try:
+            menu.tk_popup(x_root, y_root)
+        finally:
+            menu.grab_release()
+        return "break"
+
+    def _open_selected_row_menu(self, _event: object = None) -> str:
+        """Open the context menu of the selected row below its port label."""
+        if 0 <= self._selected_index < len(self._row_frames):
+            row = self._row_frames[self._selected_index]
+            self._show_row_menu(
+                self._selected_index,
+                row.winfo_rootx() + 24,
+                row.winfo_rooty() + row.winfo_height() // 2,
+            )
+        return "break"
+
+    def _copy_stop_command(self, entry: PortProcessInfo, shell: str) -> None:
+        """Copy a stop command that targets the server's supervisor, if it has one.
+
+        The supervisor is looked up only when the item is chosen, so opening the
+        menu never walks the process tree.
+        """
+        target_pid = entry.pid
+        if not entry.docker_container:
+            try:
+                target_pid = find_server_root(entry.pid).pid
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                pass
+        commands = dict(stop_commands(entry, target_pid))
+        if shell in commands:
+            self._copy_to_clipboard(commands[shell], "stop command")
+
+    def _handle_open_terminal(self, folder_path: str) -> None:
+        """Open Windows Terminal (or PowerShell) in the process's working directory."""
+        if not folder_path or not os.path.isdir(folder_path):
+            self._set_status("That folder no longer exists", is_error=True)
+            return
+        creation_flags = subprocess.CREATE_NEW_CONSOLE if sys.platform == "win32" else 0
+        try:
+            subprocess.Popen(
+                terminal_launch_args(folder_path),
+                cwd=folder_path,
+                creationflags=creation_flags,
+            )
+        except OSError as exc:
+            log.warning("could not open a terminal in %s: %s", folder_path, exc)
+            self._set_status(f"Could not open a terminal: {exc}", is_error=True)
+            return
+        self._set_status(f"Opened a terminal in {folder_path}")
+
+    def _bind_row_menu(self, widget: tk.Misc, index: int) -> None:
+        """Bind right-click on ``widget`` and every widget inside it.
+
+        Binds each underlying Tk widget once with ``tk.Misc.bind``: CustomTkinter's
+        own ``bind`` also binds its inner canvas, which this walk reaches too, so
+        the menu would open twice. Buttons are skipped so a right-click on Kill
+        does nothing surprising.
+        """
+        if isinstance(widget, (ctk.CTkButton, tk.Button)):
+            return
+        tk.Misc.bind(
+            widget,
+            "<Button-3>",
+            lambda event, i=index: self._show_row_menu(i, event.x_root, event.y_root),
+            "+",
+        )
+        for child in widget.winfo_children():
+            self._bind_row_menu(child, index)
+
     # Keyboard Selection Helpers
     def _select_row(self, index: int) -> None:
         """Highlight the row at ``index`` for keyboard actions."""
@@ -1142,3 +1281,5 @@ class PortPopupWindow(ctk.CTk):
             cwd_lbl.bind(
                 "<Button-1>", lambda _e, path=entry.cwd: self._handle_open_folder(path)
             )
+
+        self._bind_row_menu(row, index)

@@ -69,10 +69,13 @@ Click the tray icon or press **Ctrl+Alt+P** to show the window. Launching PortSt
 | Up / Down | Move selection |
 | Enter | Open the selected port in the browser |
 | Delete | Stop the selected server (asks first) |
+| Shift+F10 / Menu key | Open the selected row's menu |
 | F5 | Rescan |
 | Esc | Hide to tray |
 
 Click a port number to copy its URL, the PID line to copy the PID, and the folder to open it in File Explorer.
+
+Right-click a row (or press Shift+F10 / the Menu key) for more: copy the URL, PID or full command, copy a ready-to-paste stop command (`taskkill`, `Stop-Process` or `docker stop`, aimed at the reloader if there is one), open the folder, or open a terminal there (Windows Terminal if installed, otherwise PowerShell).
 
 ### Command line
 
@@ -137,6 +140,7 @@ src/
   config.py    settings, logging, shared constants, data classes
   scanner.py   listening-port scan, Docker port mapping, filtering
   killer.py    safe stop/restart, supervisor detection, Docker stop, autostart
+  commands.py  copy-ready stop/command lines and terminal launch for the row menu
   tray.py      tray icon, badge rendering, background poller
   ui_popup.py  CustomTkinter window
 tests/         unit tests (python -m unittest)
