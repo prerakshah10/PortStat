@@ -19,6 +19,7 @@ from src.killer import entry_key, stop_entry
 from src.scanner import PortScanner
 from src.tray import TrayController
 from src.ui_popup import PortPopupWindow
+from src.updates import ReleaseInfo, UpdateChecker
 
 # Session-local: tray icons and hotkeys are per user session, so each signed-in
 # user may run their own instance.
@@ -304,7 +305,16 @@ def main() -> int:
     hotkey = GlobalHotkeyListener(on_trigger=on_toggle_popup)
     activation = ActivationListener(on_activate=on_activate)
 
+    def on_update_found(release: ReleaseInfo) -> None:
+        popup.post(lambda: popup.set_update_available(release))
+        if tray_ref:
+            tray_ref[0].set_update_available(release)
+
+    updates = UpdateChecker(config_manager, __version__, on_update_found=on_update_found)
+    popup.set_update_checker(updates)
+
     def shutdown() -> None:
+        updates.stop()
         activation.stop()
         hotkey.stop()
         if tray_ref:
@@ -321,6 +331,7 @@ def main() -> int:
     tray_ref.append(tray)
     tray.start()
     activation.start()
+    updates.start()
     hotkey_ok = hotkey.start()
     if not hotkey_ok:
         log.warning("Ctrl+Alt+P is registered by another application; global hotkey disabled")
@@ -330,6 +341,7 @@ def main() -> int:
     try:
         popup.mainloop()
     finally:
+        updates.stop()
         activation.stop()
         hotkey.stop()
         tray.stop()

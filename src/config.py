@@ -342,6 +342,8 @@ class AppConfig:
         window_width: Saved popup window width in logical (unscaled) pixels.
         window_height: Saved popup window height in logical (unscaled) pixels.
         port_labels: The user's names for ports, e.g. ``{3000: "shop frontend"}``.
+        check_for_updates: Whether to ask GitHub once a day for a newer release.
+        last_update_check: Unix time of the last successful update check.
     """
 
     pinned_ports: list[int] = field(default_factory=list)
@@ -354,6 +356,8 @@ class AppConfig:
     window_width: int = DEFAULT_WINDOW_WIDTH
     window_height: int = DEFAULT_WINDOW_HEIGHT
     port_labels: dict[int, str] = field(default_factory=dict)
+    check_for_updates: bool = True
+    last_update_check: float = 0.0
 
 
 class ConfigManager:
@@ -367,6 +371,8 @@ class ConfigManager:
                 ``<app_base_dir>/config.json``.
         """
         self.config_path: Path = config_path or (get_app_base_dir() / "config.json")
+        # The UI thread and the update checker both save; one writer at a time.
+        self._save_lock = threading.Lock()
         self.config: AppConfig = self._load()
 
     def _load(self) -> AppConfig:
@@ -424,6 +430,10 @@ class ConfigManager:
                 lambda v: int(_as_number(v, MIN_WINDOW_HEIGHT, 10_000)),
             ),
             port_labels=read("port_labels", _as_port_labels),
+            check_for_updates=read("check_for_updates", _as_bool),
+            last_update_check=read(
+                "last_update_check", lambda v: _as_number(v, 0.0, 1e11)
+            ),
         )
 
     def _backup_corrupt_file(self) -> None:
@@ -435,11 +445,16 @@ class ConfigManager:
             log.warning("config: could not back up corrupt file: %s", exc)
 
     def save(self, config: AppConfig | None = None) -> None:
-        """Persist configuration atomically to disk.
+        """Persist configuration atomically to disk. Safe to call from any thread.
 
         Args:
             config: Optional updated ``AppConfig`` instance to write.
         """
+        with self._save_lock:
+            self._write(config)
+
+    def _write(self, config: AppConfig | None) -> None:
+        """Write ``config.json`` via a temporary file; call with the save lock held."""
         if config is not None:
             self.config = config
 

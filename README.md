@@ -21,6 +21,7 @@
 - Pin/watch custom ports, find and copy a free port, open `http://localhost:<port>`, open the project folder
 - Global hotkey **Ctrl+Alt+P**; optional launch on Windows login (Startup-folder shortcut, no registry edits)
 - **Safe by design**: critical Windows processes (`lsass.exe`, `services.exe`, `svchost.exe`, …) and PortStat itself are never terminated, even as Administrator
+- **Update notice**: once a day PortStat asks GitHub for the latest release and, if there is a newer one, shows "Download PortStat x.y" in the Tools and tray menus. It never downloads or installs anything by itself; turn it off under Tools
 - **Export** the list as JSON or CSV (Tools → Export List...)
 - **Command line**: `PortStat.exe --list`, `--list --json`, `PortStat.exe --kill 3000`
 
@@ -102,9 +103,13 @@ Settings are stored in `config.json` next to `PortStat.exe` (or the project fold
 | `dev_ports_only` | `true` | Show only dev/pinned ports |
 | `poll_interval_sec` | `3.0` | Tray badge refresh interval (1–300) |
 | `window_width` / `window_height` | `660` / `540` | Window size in logical (DPI-independent) pixels |
+| `check_for_updates` | `true` | Ask GitHub once a day whether a newer release exists (Tools → Check for Updates Daily) |
+| `last_update_check` | `0` | When that last succeeded (Unix time); managed by PortStat |
 | `port_labels` | `{}` | Your names for ports, e.g. `{"3000": "shop frontend"}` (up to 40 characters). Set them from a row's right-click menu |
 
 If `config.json` isn't valid JSON, PortStat starts with defaults and keeps a copy as `config.corrupt.json`. A single invalid setting only resets that setting.
+
+**Network access:** the only request PortStat makes is the daily update check to `api.github.com` (the app name and version are sent as the User-Agent; nothing about your ports or PC). Set `check_for_updates` to `false` or untick it in the Tools menu to stop it.
 
 PortStat writes a small rotating log, `portstat.log` (up to 512 KB plus 2 older copies), next to `config.json`. It records stops, restarts, configuration problems and unexpected errors.
 
@@ -146,6 +151,7 @@ src/
   killer.py    safe stop/restart, supervisor detection, Docker stop, autostart
   commands.py  copy-ready stop/command lines and terminal launch for the row menu
   export.py    JSON / CSV export (Tools menu and --list --json)
+  updates.py   daily GitHub release check
   tray.py      tray icon, badge rendering, background poller
   ui_popup.py  CustomTkinter window
 tests/         unit tests (python -m unittest)

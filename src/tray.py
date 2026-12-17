@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+import webbrowser
 from collections.abc import Callable
 
 import pystray
@@ -13,6 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 from src import __version__
 from src.config import ConfigManager
 from src.scanner import PortScanner
+from src.updates import ReleaseInfo
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +45,7 @@ class TrayController:
         self._wake_event = threading.Event()
         self._force_redraw = False
         self._last_count: int = -1
+        self._update: ReleaseInfo | None = None
 
         initial_count = self._scanner.count_active_dev_ports()
         self._last_count = initial_count
@@ -58,6 +61,13 @@ class TrayController:
                 lambda _icon, _item: self.request_refresh(),
             ),
             pystray.Menu.SEPARATOR,
+            pystray.MenuItem(
+                lambda _item: (
+                    f"Download PortStat {self._update.version}..." if self._update else ""
+                ),
+                lambda _icon, _item: self._open_update_page(),
+                visible=lambda _item: self._update is not None,
+            ),
             pystray.MenuItem(f"PortStat v{__version__}", None, enabled=False),
             pystray.MenuItem("Quit", lambda _icon, _item: self._on_exit()),
         )
@@ -68,6 +78,18 @@ class TrayController:
             title=self._build_tooltip(initial_count),
             menu=menu,
         )
+
+    def set_update_available(self, release: ReleaseInfo) -> None:
+        """Show a "Download PortStat X" item in the tray menu (safe from any thread)."""
+        self._update = release
+        try:
+            self._icon.update_menu()
+        except Exception:
+            log.debug("tray: update_menu() failed", exc_info=True)
+
+    def _open_update_page(self) -> None:
+        if self._update is not None:
+            webbrowser.open(self._update.url)
 
     @staticmethod
     def _build_tooltip(active_count: int) -> str:

@@ -47,6 +47,7 @@ from src.killer import (
     stop_entry,
 )
 from src.scanner import PortScanner, filter_entries, is_port_listening
+from src.updates import ReleaseInfo, UpdateChecker
 
 log = logging.getLogger(__name__)
 
@@ -123,6 +124,8 @@ class PortPopupWindow(ctk.CTk):
         self._scan_pending: bool = False
         self._has_scanned: bool = False
         self._ui_queue: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()
+        self._update_checker: UpdateChecker | None = None
+        self._update: ReleaseInfo | None = None
 
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
@@ -227,6 +230,16 @@ class PortPopupWindow(ctk.CTk):
         self._hint_text = HINT_WITH_HOTKEY if available else HINT_NO_HOTKEY
         if self._status_clear_job is None:
             self._status_label.configure(text=self._hint_text, text_color=self.TEXT_MUTED)
+
+    def set_update_checker(self, checker: UpdateChecker) -> None:
+        """Connect the checker used by the Tools menu's update items."""
+        self._update_checker = checker
+
+    def set_update_available(self, release: ReleaseInfo) -> None:
+        """Mark the Tools button and announce a newer release (Tk thread only)."""
+        self._update = release
+        self._tools_btn.configure(text="Tools ●", width=76, text_color=self.LABEL_BLUE)
+        self._set_status(f"PortStat {release.version} is available: Tools → Download", sticky=True)
 
     def _apply_dark_title_bar(self) -> None:
         """Apply native Windows 10/11 dark title bar via DWM."""
@@ -478,6 +491,13 @@ class PortPopupWindow(ctk.CTk):
     def _open_tools_menu(self) -> None:
         """Display native Windows popup menu for secondary utilities and settings."""
         menu = self._make_menu()
+        if self._update is not None:
+            url = self._update.url
+            menu.add_command(
+                label=f"Download PortStat {self._update.version}...",
+                command=lambda: webbrowser.open(url),
+            )
+            menu.add_separator()
         menu.add_command(
             label="Find & Copy Free Port",
             command=self._handle_find_free_port,
@@ -510,6 +530,14 @@ class PortPopupWindow(ctk.CTk):
             variable=startup_var,
             command=lambda: self._toggle_startup(startup_var.get()),
         )
+
+        updates_var = tk.BooleanVar(value=self._config_manager.config.check_for_updates)
+        menu.add_checkbutton(
+            label="Check for Updates Daily",
+            variable=updates_var,
+            command=lambda: self._toggle_update_checks(updates_var.get()),
+        )
+        menu.add_command(label="Check for Updates Now", command=self._handle_check_updates)
 
         menu.add_separator()
         menu.add_command(label=f"PortStat v{__version__}", state="disabled")
@@ -628,6 +656,37 @@ class PortPopupWindow(ctk.CTk):
             on_done,
             "Updating launch on Windows login...",
         )
+
+    def _toggle_update_checks(self, enable: bool) -> None:
+        """Turn the daily GitHub release check on or off."""
+        self._config_manager.config.check_for_updates = enable
+        self._config_manager.save()
+        self._set_status(
+            "PortStat will check GitHub for updates once a day"
+            if enable
+            else "Automatic update checks turned off"
+        )
+
+    def _handle_check_updates(self) -> None:
+        """Check GitHub now and report the result in the status bar."""
+        if self._update_checker is None:
+            return
+        self._set_status("Checking for updates...", sticky=True)
+
+        def on_done(release: ReleaseInfo | None, reached: bool) -> None:
+            def report() -> None:
+                if release is not None:
+                    self.set_update_available(release)
+                elif reached:
+                    self._set_status(f"PortStat {__version__} is the latest version")
+                else:
+                    self._set_status(
+                        "Could not reach GitHub to check for updates", is_error=True
+                    )
+
+            self.post(report)
+
+        self._update_checker.check_now(on_done)
 
     def _on_scope_changed(self, value: str) -> None:
         """Switch between Dev and All ports."""
