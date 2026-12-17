@@ -21,7 +21,8 @@
 - Pin/watch custom ports, find and copy a free port, open `http://localhost:<port>`, open the project folder
 - Global hotkey **Ctrl+Alt+P**; optional launch on Windows login (Startup-folder shortcut, no registry edits)
 - **Safe by design**: critical Windows processes (`lsass.exe`, `services.exe`, `svchost.exe`, …) and PortStat itself are never terminated, even as Administrator
-- **Command line**: `PortStat.exe --list`, `PortStat.exe --kill 3000`
+- **Export** the list as JSON or CSV (Tools → Export List...)
+- **Command line**: `PortStat.exe --list`, `--list --json`, `PortStat.exe --kill 3000`
 
 ## Install
 
@@ -82,6 +83,7 @@ Right-click a row (or press Shift+F10 / the Menu key) for more: copy the URL, PI
 
 ```powershell
 PortStat.exe --list        # list all listening TCP ports (LAN = reachable from the network)
+PortStat.exe --list --json # the same as a JSON array, for scripts
 PortStat.exe --kill 3000   # stop whatever serves :3000 (exit code 1 if it couldn't)
 PortStat.exe --version
 ```
@@ -143,6 +145,7 @@ src/
   scanner.py   listening-port scan, Docker port mapping, filtering
   killer.py    safe stop/restart, supervisor detection, Docker stop, autostart
   commands.py  copy-ready stop/command lines and terminal launch for the row menu
+  export.py    JSON / CSV export (Tools menu and --list --json)
   tray.py      tray icon, badge rendering, background poller
   ui_popup.py  CustomTkinter window
 tests/         unit tests (python -m unittest)

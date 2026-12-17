@@ -32,6 +32,10 @@ class FullCommandTests(unittest.TestCase):
     def test_falls_back_to_the_executable_name(self) -> None:
         self.assertEqual(full_command(make_entry(raw_cmdline=[])), "node.exe")
 
+    def test_empty_argv0_is_replaced_by_the_executable_name(self) -> None:
+        entry = make_entry(name="wslrelay.exe", raw_cmdline=["", "--mode", "1"])
+        self.assertEqual(full_command(entry), "wslrelay.exe --mode 1")
+
 
 class StopCommandTests(unittest.TestCase):
     def test_process_gets_taskkill_and_powershell_for_the_target_pid(self) -> None:

@@ -14,8 +14,9 @@ import time
 import tkinter as tk
 import webbrowser
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 from typing import TypeVar
 
 import customtkinter as ctk
@@ -33,6 +34,7 @@ from src.config import (
     ConfigManager,
     PortProcessInfo,
 )
+from src.export import to_csv, to_json
 from src.killer import (
     DB_ONLY_PORTS,
     KillResult,
@@ -484,6 +486,10 @@ class PortPopupWindow(ctk.CTk):
             label="Watch Custom Port...",
             command=self._prompt_custom_pin,
         )
+        menu.add_command(
+            label="Export List...",
+            command=self._handle_export,
+        )
         menu.add_separator()
         menu.add_command(
             label="Stop All Dev Servers",
@@ -661,6 +667,38 @@ class PortPopupWindow(ctk.CTk):
         self.clipboard_append(value)
         self.update()
         self._set_status(f"Copied {label}: {value}")
+
+    def _handle_export(self) -> None:
+        """Save the rows currently shown (after filtering) as JSON or CSV."""
+        if not self._has_scanned:
+            self._set_status("Still scanning ports, try again in a moment", is_error=True)
+            return
+        entries = list(self._entries)
+        if not entries:
+            self._set_status("Nothing to export: the list is empty", is_error=True)
+            return
+        path_text = filedialog.asksaveasfilename(
+            parent=self,
+            title="Export Port List",
+            initialfile=f"portstat-{datetime.now():%Y%m%d-%H%M%S}.json",
+            defaultextension=".json",
+            filetypes=[("JSON", "*.json"), ("CSV (Excel)", "*.csv")],
+        )
+        if not path_text:
+            return
+        path = Path(path_text)
+        try:
+            if path.suffix.lower() == ".csv":
+                # utf-8-sig: Excel only detects UTF-8 when the file starts with a BOM.
+                path.write_text(to_csv(entries), encoding="utf-8-sig", newline="")
+            else:
+                path.write_text(to_json(entries), encoding="utf-8")
+        except OSError as exc:
+            log.warning("export to %s failed: %s", path, exc)
+            self._set_status(f"Could not save {path.name}: {exc.strerror or exc}", is_error=True)
+            return
+        noun = "row" if len(entries) == 1 else "rows"
+        self._set_status(f"Exported {len(entries)} {noun} to {path.name}")
 
     def _handle_find_free_port(self) -> None:
         """Find next open port instantaneously and copy it to clipboard."""

@@ -14,6 +14,7 @@ from typing import Final
 
 from src import __version__
 from src.config import ConfigManager, setup_logging
+from src.export import to_json
 from src.killer import entry_key, stop_entry
 from src.scanner import PortScanner
 from src.tray import TrayController
@@ -206,13 +207,23 @@ def _run_cli_if_requested(argv: list[str]) -> int | None:
         action="store_true",
         help="Print active listening TCP ports and exit (LAN = reachable from the network).",
     )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="With --list, print the ports as a JSON array (for scripts).",
+    )
     args = parser.parse_args(argv)
+    if args.json and not args.list:
+        parser.error("--json can only be used with --list")
 
     cfg = ConfigManager()
     scanner = PortScanner(cfg)
 
     if args.list:
         entries = scanner.scan(dev_only_override=False)
+        if args.json:
+            print(to_json(entries))
+            return 0
         for item in entries:
             scope = "LAN" if item.is_exposed else "local"
             print(

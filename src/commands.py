@@ -16,11 +16,15 @@ def full_command(entry: PortProcessInfo) -> str:
     """Return the process's command line, quoted so it can be pasted into cmd.exe.
 
     Falls back to the executable name when the command line is not readable
-    (another user's or an elevated process).
+    (another user's or an elevated process) or argv[0] is empty.
     """
     if not entry.raw_cmdline:
         return entry.name
-    return subprocess.list2cmdline(entry.raw_cmdline)
+    tokens = list(entry.raw_cmdline)
+    if not tokens[0]:
+        # Some processes (e.g. wslrelay.exe) report an empty argv[0].
+        tokens[0] = entry.name
+    return subprocess.list2cmdline(tokens)
 
 
 def stop_commands(entry: PortProcessInfo, target_pid: int) -> list[tuple[str, str]]:
