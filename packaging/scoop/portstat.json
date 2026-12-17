@@ -1,10 +1,10 @@
 {
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "See and stop what's using a port on Windows: a tray app for local dev servers.",
     "homepage": "https://github.com/prerakshah10/PortStat",
     "license": "MIT",
-    "url": "https://github.com/prerakshah10/PortStat/releases/download/v1.0.0/PortStat.exe",
-    "hash": "9b3994aa76de42b6877f1a99c47364530275eb8735be12284ce3b2ad9e40628f",
+    "url": "https://github.com/prerakshah10/PortStat/releases/download/v1.1.0/PortStat.exe",
+    "hash": "121c8a00188a787e34b890c1b6cf954587492fb335aa4c14cb9965cc8eed286a",
     "bin": [
         [
             "PortStat.exe",
