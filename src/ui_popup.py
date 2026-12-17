@@ -14,33 +14,40 @@ import time
 import tkinter as tk
 import webbrowser
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 from typing import TypeVar
 
 import customtkinter as ctk
+import psutil
 
 from src import __version__
+from src.commands import full_command, stop_commands, terminal_launch_args
 from src.config import (
     DEFAULT_WINDOW_HEIGHT,
     DEFAULT_WINDOW_WIDTH,
     DOCKER_PROXY_EXES,
+    MAX_PORT_LABEL_LENGTH,
     MIN_WINDOW_HEIGHT,
     MIN_WINDOW_WIDTH,
     ConfigManager,
     PortProcessInfo,
 )
+from src.export import to_csv, to_json
 from src.killer import (
     DB_ONLY_PORTS,
     KillResult,
     dev_server_targets,
     entry_key,
+    find_server_root,
     is_startup_enabled,
     restart_server,
     set_startup_enabled,
     stop_entry,
 )
 from src.scanner import PortScanner, filter_entries, is_port_listening
+from src.updates import ReleaseInfo, UpdateChecker
 
 log = logging.getLogger(__name__)
 
@@ -52,8 +59,8 @@ QUEUE_POLL_MS = 50
 RESTART_VERIFY_INTERVAL_MS = 500
 RESTART_VERIFY_TIMEOUT_SEC = 20.0
 
-HINT_WITH_HOTKEY = "Up/Down: Select  |  Del: Kill  |  Enter: Open URL  |  Ctrl+Alt+P: Toggle"
-HINT_NO_HOTKEY = "Up/Down: Select  |  Del: Kill  |  Enter: Open URL  |  Ctrl+Alt+P in use by another app"
+HINT_WITH_HOTKEY = "Up/Down: Select  |  Del: Kill  |  Enter: Open URL  |  Right-click: More  |  Ctrl+Alt+P: Toggle"
+HINT_NO_HOTKEY = "Up/Down: Select  |  Del: Kill  |  Enter: Open URL  |  Right-click: More  |  Ctrl+Alt+P in use by another app"
 
 T = TypeVar("T")
 
@@ -82,6 +89,8 @@ class PortPopupWindow(ctk.CTk):
     TEXT_PRIMARY = "#F5F5F5"
     TEXT_SECONDARY = "#A6A6A6"
     TEXT_MUTED = "#737373"
+    WARN_AMBER = "#FCE100"
+    LABEL_BLUE = "#99EBFF"
 
     def __init__(
         self,
@@ -115,6 +124,8 @@ class PortPopupWindow(ctk.CTk):
         self._scan_pending: bool = False
         self._has_scanned: bool = False
         self._ui_queue: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()
+        self._update_checker: UpdateChecker | None = None
+        self._update: ReleaseInfo | None = None
 
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
@@ -220,6 +231,16 @@ class PortPopupWindow(ctk.CTk):
         if self._status_clear_job is None:
             self._status_label.configure(text=self._hint_text, text_color=self.TEXT_MUTED)
 
+    def set_update_checker(self, checker: UpdateChecker) -> None:
+        """Connect the checker used by the Tools menu's update items."""
+        self._update_checker = checker
+
+    def set_update_available(self, release: ReleaseInfo) -> None:
+        """Mark the Tools button and announce a newer release (Tk thread only)."""
+        self._update = release
+        self._tools_btn.configure(text="Tools ●", width=76, text_color=self.LABEL_BLUE)
+        self._set_status(f"PortStat {release.version} is available: Tools → Download", sticky=True)
+
     def _apply_dark_title_bar(self) -> None:
         """Apply native Windows 10/11 dark title bar via DWM."""
         if sys.platform != "win32":
@@ -246,6 +267,9 @@ class PortPopupWindow(ctk.CTk):
         self.bind("<Down>", lambda _e: self._move_selection(1))
         self.bind("<Delete>", lambda _e: self._kill_selected())
         self.bind("<Return>", self._on_enter_pressed)
+        # Keyboard equivalents of a right-click on the selected row.
+        self.bind("<App>", self._open_selected_row_menu)
+        self.bind("<Shift-F10>", self._open_selected_row_menu)
 
     def _focus_search(self, _event: object = None) -> str:
         """Focus the search input and highlight existing text."""
@@ -450,18 +474,30 @@ class PortPopupWindow(ctk.CTk):
             text_color=self.TEXT_MUTED,
         ).pack(pady=48)
 
-    def _open_tools_menu(self) -> None:
-        """Display native Windows popup menu for secondary utilities and settings."""
-        menu = tk.Menu(
-            self,
+    def _make_menu(self, parent: tk.Misc | None = None) -> tk.Menu:
+        """Create a popup menu in PortStat's dark style."""
+        return tk.Menu(
+            parent or self,
             tearoff=0,
             bg="#252526",
             fg="#F5F5F5",
             activebackground=self.ACCENT_BLUE,
             activeforeground="#FFFFFF",
+            disabledforeground=self.TEXT_MUTED,
             relief="flat",
             font=("Segoe UI", 9),
         )
+
+    def _open_tools_menu(self) -> None:
+        """Display native Windows popup menu for secondary utilities and settings."""
+        menu = self._make_menu()
+        if self._update is not None:
+            url = self._update.url
+            menu.add_command(
+                label=f"Download PortStat {self._update.version}...",
+                command=lambda: webbrowser.open(url),
+            )
+            menu.add_separator()
         menu.add_command(
             label="Find & Copy Free Port",
             command=self._handle_find_free_port,
@@ -469,6 +505,10 @@ class PortPopupWindow(ctk.CTk):
         menu.add_command(
             label="Watch Custom Port...",
             command=self._prompt_custom_pin,
+        )
+        menu.add_command(
+            label="Export List...",
+            command=self._handle_export,
         )
         menu.add_separator()
         menu.add_command(
@@ -490,6 +530,14 @@ class PortPopupWindow(ctk.CTk):
             variable=startup_var,
             command=lambda: self._toggle_startup(startup_var.get()),
         )
+
+        updates_var = tk.BooleanVar(value=self._config_manager.config.check_for_updates)
+        menu.add_checkbutton(
+            label="Check for Updates Daily",
+            variable=updates_var,
+            command=lambda: self._toggle_update_checks(updates_var.get()),
+        )
+        menu.add_command(label="Check for Updates Now", command=self._handle_check_updates)
 
         menu.add_separator()
         menu.add_command(label=f"PortStat v{__version__}", state="disabled")
@@ -609,6 +657,37 @@ class PortPopupWindow(ctk.CTk):
             "Updating launch on Windows login...",
         )
 
+    def _toggle_update_checks(self, enable: bool) -> None:
+        """Turn the daily GitHub release check on or off."""
+        self._config_manager.config.check_for_updates = enable
+        self._config_manager.save()
+        self._set_status(
+            "PortStat will check GitHub for updates once a day"
+            if enable
+            else "Automatic update checks turned off"
+        )
+
+    def _handle_check_updates(self) -> None:
+        """Check GitHub now and report the result in the status bar."""
+        if self._update_checker is None:
+            return
+        self._set_status("Checking for updates...", sticky=True)
+
+        def on_done(release: ReleaseInfo | None, reached: bool) -> None:
+            def report() -> None:
+                if release is not None:
+                    self.set_update_available(release)
+                elif reached:
+                    self._set_status(f"PortStat {__version__} is the latest version")
+                else:
+                    self._set_status(
+                        "Could not reach GitHub to check for updates", is_error=True
+                    )
+
+            self.post(report)
+
+        self._update_checker.check_now(on_done)
+
     def _on_scope_changed(self, value: str) -> None:
         """Switch between Dev and All ports."""
         self._config_manager.config.dev_ports_only = value == "Dev"
@@ -647,6 +726,38 @@ class PortPopupWindow(ctk.CTk):
         self.clipboard_append(value)
         self.update()
         self._set_status(f"Copied {label}: {value}")
+
+    def _handle_export(self) -> None:
+        """Save the rows currently shown (after filtering) as JSON or CSV."""
+        if not self._has_scanned:
+            self._set_status("Still scanning ports, try again in a moment", is_error=True)
+            return
+        entries = list(self._entries)
+        if not entries:
+            self._set_status("Nothing to export: the list is empty", is_error=True)
+            return
+        path_text = filedialog.asksaveasfilename(
+            parent=self,
+            title="Export Port List",
+            initialfile=f"portstat-{datetime.now():%Y%m%d-%H%M%S}.json",
+            defaultextension=".json",
+            filetypes=[("JSON", "*.json"), ("CSV (Excel)", "*.csv")],
+        )
+        if not path_text:
+            return
+        path = Path(path_text)
+        try:
+            if path.suffix.lower() == ".csv":
+                # utf-8-sig: Excel only detects UTF-8 when the file starts with a BOM.
+                path.write_text(to_csv(entries), encoding="utf-8-sig", newline="")
+            else:
+                path.write_text(to_json(entries), encoding="utf-8")
+        except OSError as exc:
+            log.warning("export to %s failed: %s", path, exc)
+            self._set_status(f"Could not save {path.name}: {exc.strerror or exc}", is_error=True)
+            return
+        noun = "row" if len(entries) == 1 else "rows"
+        self._set_status(f"Exported {len(entries)} {noun} to {path.name}")
 
     def _handle_find_free_port(self) -> None:
         """Find next open port instantaneously and copy it to clipboard."""
@@ -804,6 +915,164 @@ class PortPopupWindow(ctk.CTk):
         if folder_path and os.path.isdir(folder_path):
             subprocess.Popen(["explorer", folder_path])
             self._set_status(f"Opened {folder_path}")
+
+    # Row context menu
+    def _show_row_menu(self, index: int, x_root: int, y_root: int) -> str:
+        """Select row ``index`` and show its right-click menu at screen position."""
+        if not 0 <= index < len(self._entries):
+            return "break"
+        self._select_row(index)
+        entry = self._entries[index]
+        menu = self._make_menu()
+
+        if entry.port not in DB_ONLY_PORTS:
+            menu.add_command(
+                label="Open in Browser",
+                command=lambda: self._handle_open_browser(entry.port),
+            )
+        menu.add_command(
+            label="Copy URL",
+            command=lambda: self._copy_to_clipboard(f"http://localhost:{entry.port}", "URL"),
+        )
+        menu.add_command(
+            label="Copy PID",
+            command=lambda: self._copy_to_clipboard(str(entry.pid), "PID"),
+        )
+        menu.add_command(
+            label="Copy Full Command",
+            command=lambda: self._copy_to_clipboard(full_command(entry), "command"),
+            state="normal" if entry.raw_cmdline else "disabled",
+        )
+        stop_menu = self._make_menu(menu)
+        for label, command in stop_commands(entry, entry.pid):
+            stop_menu.add_command(
+                label=label,
+                command=lambda shell=label: self._copy_stop_command(entry, shell),
+            )
+        menu.add_cascade(
+            label="Copy Stop Command",
+            menu=stop_menu,
+            state="normal" if stop_menu.index("end") is not None else "disabled",
+        )
+
+        menu.add_separator()
+        menu.add_command(
+            label="Rename Port..." if entry.label else "Name This Port...",
+            command=lambda: self._prompt_port_label(entry.port, entry.label),
+        )
+        if entry.label:
+            menu.add_command(
+                label="Remove Name",
+                command=lambda: self._apply_port_label(entry.port, ""),
+            )
+
+        menu.add_separator()
+        has_folder = bool(entry.cwd) and os.path.isdir(entry.cwd)
+        folder_state = "normal" if has_folder else "disabled"
+        menu.add_command(
+            label="Open Folder",
+            command=lambda: self._handle_open_folder(entry.cwd),
+            state=folder_state,
+        )
+        menu.add_command(
+            label="Open Terminal Here",
+            command=lambda: self._handle_open_terminal(entry.cwd),
+            state=folder_state,
+        )
+
+        menu.add_separator()
+        if entry.raw_cmdline and entry.name.lower() not in DOCKER_PROXY_EXES:
+            menu.add_command(label="Restart", command=lambda: self._handle_restart(entry))
+        menu.add_command(label="Kill", command=lambda: self._handle_kill(entry))
+
+        try:
+            menu.tk_popup(x_root, y_root)
+        finally:
+            menu.grab_release()
+        return "break"
+
+    def _open_selected_row_menu(self, _event: object = None) -> str:
+        """Open the context menu of the selected row below its port label."""
+        if 0 <= self._selected_index < len(self._row_frames):
+            row = self._row_frames[self._selected_index]
+            self._show_row_menu(
+                self._selected_index,
+                row.winfo_rootx() + 24,
+                row.winfo_rooty() + row.winfo_height() // 2,
+            )
+        return "break"
+
+    def _copy_stop_command(self, entry: PortProcessInfo, shell: str) -> None:
+        """Copy a stop command that targets the server's supervisor, if it has one.
+
+        The supervisor is looked up only when the item is chosen, so opening the
+        menu never walks the process tree.
+        """
+        target_pid = entry.pid
+        if not entry.docker_container:
+            try:
+                target_pid = find_server_root(entry.pid).pid
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                pass
+        commands = dict(stop_commands(entry, target_pid))
+        if shell in commands:
+            self._copy_to_clipboard(commands[shell], "stop command")
+
+    def _prompt_port_label(self, port: int, current: str) -> None:
+        """Ask for a name for ``port`` (shown on every row using that port)."""
+        prompt = f"Name for port :{port} (up to {MAX_PORT_LABEL_LENGTH} characters)"
+        if current:
+            prompt += f"\nCurrent: {current}\nLeave empty to remove it."
+        text = ctk.CTkInputDialog(text=prompt, title="Name Port").get_input()
+        if text is None:
+            return
+        self._apply_port_label(port, text)
+
+    def _apply_port_label(self, port: int, text: str) -> None:
+        """Save or remove a port name and redraw the rows that show it."""
+        label = self._config_manager.set_port_label(port, text)
+        for entry in self._all_entries:
+            if entry.port == port:
+                entry.label = label
+        self._apply_filter()
+        self._set_status(f"Named :{port} '{label}'" if label else f"Removed the name of :{port}")
+
+    def _handle_open_terminal(self, folder_path: str) -> None:
+        """Open Windows Terminal (or PowerShell) in the process's working directory."""
+        if not folder_path or not os.path.isdir(folder_path):
+            self._set_status("That folder no longer exists", is_error=True)
+            return
+        creation_flags = subprocess.CREATE_NEW_CONSOLE if sys.platform == "win32" else 0
+        try:
+            subprocess.Popen(
+                terminal_launch_args(folder_path),
+                cwd=folder_path,
+                creationflags=creation_flags,
+            )
+        except OSError as exc:
+            log.warning("could not open a terminal in %s: %s", folder_path, exc)
+            self._set_status(f"Could not open a terminal: {exc}", is_error=True)
+            return
+        self._set_status(f"Opened a terminal in {folder_path}")
+
+    def _bind_row_menu(self, widget: tk.Misc, index: int) -> None:
+        """Bind right-click on ``widget`` and every widget inside it.
+
+        Binds each underlying Tk widget once with ``tk.Misc.bind``: CustomTkinter's
+        own ``bind`` also binds its inner canvas, which this walk reaches too, so
+        the menu would open twice. Buttons are skipped so a right-click on Kill
+        does nothing surprising.
+        """
+        if isinstance(widget, (ctk.CTkButton, tk.Button)):
+            return
+        tk.Misc.bind(
+            widget,
+            "<Button-3>",
+            lambda event, i=index: self._show_row_menu(i, event.x_root, event.y_root),
+            "+",
+        )
+        for child in widget.winfo_children():
+            self._bind_row_menu(child, index)
 
     # Keyboard Selection Helpers
     def _select_row(self, index: int) -> None:
@@ -1086,6 +1355,14 @@ class PortPopupWindow(ctk.CTk):
         top_line = ctk.CTkFrame(info_col, fg_color="transparent")
         top_line.pack(fill="x")
 
+        if entry.label:
+            ctk.CTkLabel(
+                top_line,
+                text=entry.label,
+                font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+                text_color=self.LABEL_BLUE,
+            ).pack(side="left", padx=(0, 8))
+
         name_lbl = ctk.CTkLabel(
             top_line,
             text=entry.name,
@@ -1093,6 +1370,17 @@ class PortPopupWindow(ctk.CTk):
             text_color=self.TEXT_PRIMARY,
         )
         name_lbl.pack(side="left")
+
+        if entry.is_exposed:
+            ctk.CTkLabel(
+                top_line,
+                text=" LAN ",
+                height=16,
+                corner_radius=3,
+                fg_color="#3A3500",
+                text_color=self.WARN_AMBER,
+                font=ctk.CTkFont(family="Segoe UI", size=9, weight="bold"),
+            ).pack(side="left", padx=(6, 0))
 
         meta_lbl = ctk.CTkLabel(
             top_line,
@@ -1130,3 +1418,5 @@ class PortPopupWindow(ctk.CTk):
             cwd_lbl.bind(
                 "<Button-1>", lambda _e, path=entry.cwd: self._handle_open_folder(path)
             )
+
+        self._bind_row_menu(row, index)
