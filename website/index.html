@@ -36,7 +36,7 @@
 <meta name="twitter:description" content="Port 3000 already in use? One click to open, restart or kill the local server behind it.">
 <meta name="twitter:image" content="https://prerakshah10.github.io/PortStat/img/og.png">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"PortStat","operatingSystem":"Windows 10, Windows 11","applicationCategory":"DeveloperApplication","description":"Windows system-tray app to see which process is using a TCP port and open, restart or stop local dev servers in one click.","softwareVersion":"1.0.0","fileSize":"13.4 MB","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Prerak Shah","url":"https://github.com/prerakshah10"},"downloadUrl":"https://github.com/prerakshah10/PortStat/releases/latest/download/PortStat.exe","codeRepository":"https://github.com/prerakshah10/PortStat","screenshot":"https://prerakshah10.github.io/PortStat/img/screenshot.png","image":"https://prerakshah10.github.io/PortStat/img/icon.png"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"PortStat","operatingSystem":"Windows 10, Windows 11","applicationCategory":"DeveloperApplication","description":"Windows system-tray app to see which process is using a TCP port and open, restart or stop local dev servers in one click.","softwareVersion":"1.1.0","fileSize":"13.5 MB","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Prerak Shah","url":"https://github.com/prerakshah10"},"downloadUrl":"https://github.com/prerakshah10/PortStat/releases/latest/download/PortStat.exe","codeRepository":"https://github.com/prerakshah10/PortStat","screenshot":"https://prerakshah10.github.io/PortStat/img/screenshot.png","image":"https://prerakshah10.github.io/PortStat/img/icon.png"}
 </script>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
@@ -45,7 +45,8 @@
 {"@type":"Question","name":"Why does my dev server come back after I kill it?","acceptedAnswer":{"@type":"Answer","text":"Watchers such as nodemon, uvicorn --reload or Django's autoreloader restart the server when it exits. Killing only the process on the port lets them respawn it. PortStat detects the watcher and stops it together with the server."}},
 {"@type":"Question","name":"Windows says \"Windows protected your PC\". Is PortStat safe?","acceptedAnswer":{"@type":"Answer","text":"PortStat isn't code-signed yet, so Windows SmartScreen warns about any new unsigned exe. Click More info, then Run anyway. The exe is built from the public source by GitHub Actions, and each release includes SHA256SUMS.txt so you can check the download."}},
 {"@type":"Question","name":"Does PortStat work with Docker and WSL?","acceptedAnswer":{"@type":"Answer","text":"Yes. Ports published by Docker are shown with the container name and stopped with docker stop. PortStat never kills Docker Desktop's backend or WSL's port relay, which would break every container and WSL port at once."}},
-{"@type":"Question","name":"Is PortStat free?","acceptedAnswer":{"@type":"Answer","text":"Yes. PortStat is free and open source under the MIT license, with no account, no telemetry and no network calls. It never terminates critical Windows processes such as lsass.exe or svchost.exe."}}
+{"@type":"Question","name":"Is PortStat free?","acceptedAnswer":{"@type":"Answer","text":"Yes. PortStat is free and open source under the MIT license, with no account and no telemetry. It never terminates critical Windows processes such as lsass.exe or svchost.exe."}},
+{"@type":"Question","name":"How do I know when a new version of PortStat is out?","acceptedAnswer":{"@type":"Answer","text":"Once a day PortStat asks GitHub for the latest release. When there is a newer one, the Tools button shows a dot and the tray menu offers the download. Nothing about you or your ports is sent. Turn it off with Tools > Check for Updates Daily."}}
 ]}
 </script>
 <style>
@@ -311,13 +312,13 @@
 <header class="hero" id="top">
   <div class="bg"></div>
   <div class="wrap">
-    <a class="pill" href="https://github.com/prerakshah10/PortStat/releases/latest"><b class="ver-pill">v1.0.0</b> Free &amp; open source for Windows 10 / 11 →</a>
+    <a class="pill" href="https://github.com/prerakshah10/PortStat/releases/latest"><b class="ver-pill">v1.1.0</b> Free &amp; open source for Windows 10 / 11 →</a>
     <h1>Port 3000 already in use?<br><span class="grad">Free it in one click.</span></h1>
     <p class="sub">PortStat sits in your Windows tray and shows <b>every local server holding a port</b>: what it is, which project it belongs to, and one button to open, restart or stop it.</p>
     <div class="cta">
       <a class="btn primary lg" href="https://github.com/prerakshah10/PortStat/releases/latest/download/PortStat.exe">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3V5.5Zm0 13 7.5 1.1v-7H3v5.9Zm8.4 1.2L21 21v-8.4h-9.6v7.1Zm0-15.4v7.2H21V3l-9.6 1.3Z"/></svg>
-        <span class="two-line">Download for Windows<span class="sub2"><span class="size">13.4 MB</span> · portable .exe</span></span>
+        <span class="two-line">Download for Windows<span class="sub2"><span class="size">13.5 MB</span> · portable .exe</span></span>
       </a>
       <a class="btn ghost lg" href="#problem">See it in action</a>
     </div>
@@ -429,13 +430,28 @@
         </div>
         <div class="card w2 rv">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6M12 19h8"/></svg></div>
-          <h3>Command line too</h3>
-          <p><code>PortStat.exe --list</code> and <code>--kill 3000</code> for scripts and terminals.</p>
+          <h3>Command line and export</h3>
+          <p><code>--list</code>, <code>--list --json</code> and <code>--kill 3000</code> for scripts. Save the list as CSV or JSON from Tools.</p>
         </div>
         <div class="card w2 rv">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg></div>
           <h3>Keyboard first</h3>
           <p><kbd>Ctrl</kbd>+<kbd>F</kbd> filter, <kbd>Enter</kbd> open, <kbd>Del</kbd> stop, <kbd>Esc</kbd> hide.</p>
+        </div>
+        <div class="card w2 rv">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m15 15 5 5m-5 0v-5h5"/></svg></div>
+          <h3>Right-click for more <span class="tag ok">NEW</span></h3>
+          <p>Copy the URL, full command or stop command, open a terminal in the project folder, or name the port. <kbd>Shift</kbd>+<kbd>F10</kbd> works too.</p>
+        </div>
+        <div class="card w2 rv">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><path d="M7.5 7.5h.01"/></svg></div>
+          <h3>Name your ports <span class="tag ok">NEW</span></h3>
+          <p>Label a port once, like <b>orders-api</b>. The name shows in the list and the filter finds it.</p>
+        </div>
+        <div class="card w2 rv">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div>
+          <h3>See what's exposed <span class="tag ok">NEW</span></h3>
+          <p>A <b>LAN</b> badge marks servers other devices on your network can reach, not just <code>localhost</code>.</p>
         </div>
       </div>
     </div>
@@ -489,7 +505,7 @@
             Download PortStat.exe
           </a>
           <ul class="facts">
-            <li><span><span class="ver">Version 1.0.0</span> · <span class="size">13.4 MB</span> · Windows 10 and 11, 64-bit</span></li>
+            <li><span><span class="ver">Version 1.1.0</span> · <span class="size">13.5 MB</span> · Windows 10 and 11, 64-bit</span></li>
             <li>Built from the public source by GitHub Actions</li>
             <li>SHA256 checksum published with <a href="https://github.com/prerakshah10/PortStat/releases/latest">every release</a></li>
           </ul>
@@ -526,7 +542,8 @@
         <details><summary>Why does my dev server come back after I kill it?</summary><p>Watchers such as <code>nodemon</code>, <code>uvicorn --reload</code> or Django's autoreloader restart the server when it exits. Killing only the process on the port lets them respawn it. PortStat detects the watcher and stops it together with the server.</p></details>
         <details><summary>Windows says "Windows protected your PC". Is PortStat safe?</summary><p>PortStat isn't code-signed yet, so Windows SmartScreen warns about any new unsigned exe. Click <b>More info</b>, then <b>Run anyway</b>. The exe is built from the <a href="https://github.com/prerakshah10/PortStat">public source</a> by GitHub Actions, and each release includes <code>SHA256SUMS.txt</code> so you can check the download.</p></details>
         <details><summary>Does it work with Docker and WSL?</summary><p>Yes. Ports published by Docker show the container name and are stopped with <code>docker stop</code>. PortStat never kills Docker Desktop's backend or WSL's port relay, which would break every container and WSL port at once.</p></details>
-        <details><summary>Is PortStat free?</summary><p>Yes. It's free and open source under the MIT license, with no account, no telemetry and no network calls. It never terminates critical Windows processes such as <code>lsass.exe</code> or <code>svchost.exe</code>.</p></details>
+        <details><summary>Is PortStat free?</summary><p>Yes. It's free and open source under the MIT license, with no account and no telemetry. It never terminates critical Windows processes such as <code>lsass.exe</code> or <code>svchost.exe</code>.</p></details>
+        <details><summary>How do I know when a new version is out?</summary><p>Once a day PortStat asks GitHub for the latest release. When there is a newer one, the <b>Tools</b> button shows a dot and the tray menu offers the download. Nothing about you or your ports is sent. Turn it off with <b>Tools → Check for Updates Daily</b>.</p></details>
       </div>
     </div>
   </section>
