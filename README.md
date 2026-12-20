@@ -109,9 +109,29 @@ Settings are stored in `config.json` next to `PortStat.exe` (or the project fold
 
 If `config.json` isn't valid JSON, PortStat starts with defaults and keeps a copy as `config.corrupt.json`. A single invalid setting only resets that setting.
 
-**Network access:** the only request PortStat makes is the daily update check to `api.github.com` (the app name and version are sent as the User-Agent; nothing about your ports or PC). Set `check_for_updates` to `false` or untick it in the Tools menu to stop it.
+**Network access:** only the daily update check; see [Privacy](#privacy).
 
 PortStat writes a small rotating log, `portstat.log` (up to 512 KB plus 2 older copies), next to `config.json`. It records stops, restarts, configuration problems and unexpected errors.
+
+## Privacy
+
+PortStat has no account, no telemetry and no analytics.
+
+- **Update check (on by default):** once a day PortStat sends one HTTPS request to `api.github.com` to read the latest release of this repository. The request carries only the User-Agent `PortStat/<version>`; nothing about your ports, processes, files or PC. GitHub sees your IP address, as with any visit, under the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). Turn it off with **Tools → Check for Updates Daily** or `"check_for_updates": false`.
+- **Everything else stays on your PC:** settings, port names and the log are saved only in `config.json` and `portstat.log` next to `PortStat.exe`.
+- **Only when you ask:** opening a URL in your browser, copying to the clipboard, exporting the list, opening a terminal, and stopping or restarting a process (including `docker stop`) happen only when you click or press the key for them.
+
+## Uninstall
+
+PortStat is portable and has no installer.
+
+1. If you turned on **Tools → Launch on Windows Login**, untick it. This deletes the `PortStat.lnk` shortcut from `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`; you can also delete that file yourself.
+2. Quit PortStat with **Tools → Exit PortStat** (or the tray menu).
+3. Delete `PortStat.exe` and the files next to it: `config.json`, `config.corrupt.json` (if present) and `portstat.log*`.
+
+PortStat makes no other changes to your system: no registry entries, services or scheduled tasks. While it runs, the exe unpacks itself to a temporary folder under `%TEMP%` and removes it on exit.
+
+If you installed with a package manager: `scoop uninstall portstat` or `winget uninstall prerakshah10.PortStat`. Then do step 1 if you turned on Launch on Windows Login.
 
 ## How it compares
 
