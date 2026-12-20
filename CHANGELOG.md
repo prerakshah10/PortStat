@@ -2,7 +2,7 @@
 
 All notable changes to PortStat. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.1.1] - Unreleased
+## [1.1.1] - 2026-12-21
 
 ### Changed
 - **Fewer antivirus false alarms.** The exe is now built with Nuitka 4.4.4 (was 2.5.0). In a test build, VirusTotal detections dropped from 16 to 4 engines, all generic machine-learning verdicts. Nothing in the app itself changed.
