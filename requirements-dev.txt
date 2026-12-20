@@ -1,2 +1,2 @@
 -r requirements.txt
-nuitka==2.5.0
+nuitka==4.4.4
