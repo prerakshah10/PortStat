@@ -2,6 +2,11 @@
 
 All notable changes to PortStat. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - Unreleased
+
+### Changed
+- **Fewer antivirus false alarms.** The exe is now built with Nuitka 4.4.4 (was 2.5.0). In a test build, VirusTotal detections dropped from 16 to 4 engines, all generic machine-learning verdicts. Nothing in the app itself changed.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added
@@ -18,5 +23,6 @@ All notable changes to PortStat. The format follows [Keep a Changelog](https://k
 
 First public release: tray icon with a live dev-port badge, port list with process, command, folder, memory and uptime. Kill stops reloaders too, and Docker containers are stopped with `docker stop`. Also: restart with the original command, Stop All Dev Servers, pinned ports, free-port finder, Ctrl+Alt+P hotkey, launch on login, and `--list` / `--kill` on the command line.
 
+[1.1.1]: https://github.com/prerakshah10/PortStat/releases/tag/v1.1.1
 [1.1.0]: https://github.com/prerakshah10/PortStat/releases/tag/v1.1.0
 [1.0.0]: https://github.com/prerakshah10/PortStat/releases/tag/v1.0.0
