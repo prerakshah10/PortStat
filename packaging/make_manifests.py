@@ -23,7 +23,7 @@ from pathlib import Path
 OWNER = "prerakshah10"
 REPO = "PortStat"
 PACKAGE_ID = f"{OWNER}.PortStat"
-WINGET_SCHEMA = "1.9.0"
+WINGET_SCHEMA = "1.28.0"
 HOMEPAGE = f"https://github.com/{OWNER}/{REPO}"
 DESCRIPTION_SHORT = "See and stop what's using a port on Windows: a tray app for local dev servers."
 DESCRIPTION_LONG = (
